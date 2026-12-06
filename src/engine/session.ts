@@ -2,11 +2,11 @@
 // Pure: does not mutate state. Gap re-entry, rough-day, deload and tier clamps are applied here
 // as *prescriptions*; applySession() persists their consequences.
 
-import { SLOTS, clampRung, ladder, prevAllowedRung } from './content';
+import { BENCHMARK, COND_FORMATS, SLOTS, chosenVariant, clampRung, ladder, prevAllowedRung } from './content';
 import { daysBetween } from './dates';
 import type { DayPlan } from './planner';
 import { expressMinutes, conditioningMinutes, expressConditioningMinutes, strengthMinutes } from './planner';
-import type { EngineState, ExercisePrescription, Level, Pattern, SessionKind, SessionPlan, SlotId, Tier } from './types';
+import type { CondFormat, EngineState, ExercisePrescription, Level, Pattern, SessionKind, SessionPlan, SlotId, Tier } from './types';
 import { TIER_ORDER, tierIndex } from './types';
 
 export const GAP = { minor: 10, mid: 28, major: 56 };
@@ -101,13 +101,13 @@ export function prescribe(state: EngineState, slotId: SlotId, sets: number, date
   }
   if (s.mode === 'MAINTAIN') notes.push('Maintaining: holding steady here is the goal.');
 
-  const alt = rung.noAnchor && !state.equipment?.doorAnchor ? rung.noAnchor : null;
-  if (alt) notes.push('No door anchor: using the anchor-free version.');
+  const v = chosenVariant(rung, !!state.equipment?.doorAnchor, state.swaps);
+  if (v.noAnchor) notes.push('No door anchor: using the anchor-free version.');
   const pres: ExercisePrescription = {
     slot: slotId,
     rungId: rung.id,
-    rungName: alt ? alt.name : rung.name,
-    cue: alt ? alt.cue : rung.cue,
+    rungName: v.name,
+    cue: v.cue,
     unit: rung.unit,
     sets: n,
     target: isProbe ? 0 : level.target,
@@ -154,6 +154,8 @@ export function buildSession(state: EngineState, day: DayPlan, date: string, opt
     const blocks = opts.express ? 3 : roughDay ? Math.max(2, c.blocks - 1) : c.blocks;
     const blockSec = opts.express ? 120 : c.blockSec;
     const restSec = opts.express ? 60 : c.restSec;
+    const format = conditioningFormat(state, date, { express: !!opts.express, roughDay, deload });
+    const shape = formatShape(format, blocks, blockSec, restSec);
     return {
       ...base,
       kind: 'CONDITIONING',
@@ -161,8 +163,8 @@ export function buildSession(state: EngineState, day: DayPlan, date: string, opt
       express: !!opts.express,
       exercises: [],
       pairs: [],
-      conditioning: { blocks, blockSec, restSec, finisher: false, armMovesAllowed: arms },
-      estimatedMin: opts.express ? expressConditioningMinutes() : conditioningMinutes(blocks, blockSec, restSec),
+      conditioning: { ...shape, finisher: false, armMovesAllowed: arms, format },
+      estimatedMin: opts.express ? expressConditioningMinutes() : conditioningMinutes(shape.blocks, shape.blockSec, shape.restSec),
     };
   }
 
@@ -215,6 +217,32 @@ export function buildSession(state: EngineState, day: DayPlan, date: string, opt
         : undefined,
     estimatedMin: est,
   };
+}
+
+/** Benchmark due: after the first conditioning session, then every 6 weeks. Never on express/rough/deload days. */
+export function benchmarkDue(state: EngineState, date: string): boolean {
+  const c = state.conditioning;
+  const last = c.benchmarks?.[c.benchmarks.length - 1];
+  if (!last) return c.lastAt !== null;
+  return daysBetween(last.date, date) >= BENCHMARK.everyDays;
+}
+
+export function conditioningFormat(state: EngineState, date: string, o: { express: boolean; roughDay: boolean; deload: boolean }): CondFormat {
+  if (o.express) return 'intervals';
+  if (!o.roughDay && !o.deload && benchmarkDue(state, date)) return 'benchmark';
+  return COND_FORMATS[(state.conditioning.formatIdx ?? 0) % COND_FORMATS.length];
+}
+
+/**
+ * Same work budget, different shape. Intervals: the progression as-is. EMOM: whole minutes for the same total time.
+ * AMRAP: two parts holding the same work time, 2 min easy between. Benchmark: one fixed 10-minute part.
+ */
+export function formatShape(format: CondFormat, blocks: number, blockSec: number, restSec: number): { blocks: number; blockSec: number; restSec: number } {
+  const total = blocks * blockSec + Math.max(0, blocks - 1) * restSec;
+  if (format === 'emom') return { blocks: Math.max(8, Math.round(total / 60)), blockSec: 60, restSec: 0 };
+  if (format === 'amrap') return { blocks: 2, blockSec: Math.round((blocks * blockSec) / 2 / 30) * 30, restSec: 120 };
+  if (format === 'benchmark') return { blocks: 1, blockSec: BENCHMARK.seconds, restSec: 0 };
+  return { blocks, blockSec, restSec };
 }
 
 function rank(s: SlotId): number {

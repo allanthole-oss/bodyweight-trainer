@@ -2,7 +2,7 @@
 // Pure. Every decision appends a human-readable reason to `changes` so the app can show
 // "what changes next time and why".
 
-import { SLOTS, UPPER_SLOTS, clampRung, ladder, nextAllowedRung, prevAllowedRung } from './content';
+import { BENCHMARK, COND_FORMATS, SLOTS, UPPER_SLOTS, clampRung, ladder, nextAllowedRung, prevAllowedRung } from './content';
 import { effectiveTier } from './session';
 import { cmpLevel } from './state';
 import type { EngineState, ExerciseLog, ExercisePrescription, Level, MorningAnswer, Outcome, PainBin, SessionLog, SessionPlan, Side, SlotId, SlotState, Sym, Tier } from './types';
@@ -357,7 +357,21 @@ export function applySession(prev: EngineState, plan: SessionPlan, log: SessionL
     const c = state.conditioning;
     const r = log.conditioning.rating;
     c.lastAt = date;
-    if (plan.express || plan.conditioning?.finisher) {
+    const format = plan.conditioning?.format ?? 'intervals';
+    if (format === 'benchmark') {
+      const rounds = log.conditioning.rounds ?? 0;
+      const reps = log.conditioning.reps ?? 0;
+      const prev = [...(c.benchmarks ?? [])];
+      c.benchmarks = [...prev, { date, rounds, reps }];
+      const score = (x: { rounds: number; reps: number }) => x.rounds * BENCHMARK.repsPerRound + x.reps;
+      const best = prev.length ? prev.reduce((m, x) => (score(x) > score(m) ? x : m)) : null;
+      const last = prev[prev.length - 1];
+      changes.push(
+        `Benchmark: ${rounds} rounds + ${reps} reps.` +
+          (last ? ` Last time ${last.rounds} + ${last.reps}${best && score({ rounds, reps }) > score(best) ? ' — a new best.' : '.'}` : ' This is your baseline; retest in 6 weeks.'),
+      );
+      // A benchmark doesn't move the interval progression and doesn't use up a format turn.
+    } else if (plan.express || plan.conditioning?.finisher) {
       // express/finisher: logged, does not move progression
     } else if (r >= 5 || log.conditioning.blocksDone < log.conditioning.blocksPlanned) {
       c.blocks = Math.max(3, c.blocks - 1);
@@ -381,6 +395,7 @@ export function applySession(prev: EngineState, plan: SessionPlan, log: SessionL
         c.recentRatings = [];
       } else changes.push('Conditioning: hold.');
     }
+    if (format !== 'benchmark' && !plan.express && !plan.conditioning?.finisher) c.formatIdx = ((c.formatIdx ?? 0) + 1) % COND_FORMATS.length;
   }
 
   // --- Deload trigger.

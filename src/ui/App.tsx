@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { acceptTierOffer, applySession, declineTierOffer, recordMorning, recordRom, setMode } from '../engine/apply';
-import { CONDITIONING_HONESTY, SLOTS, STOP_SIGNS, TIER_ADDS, tierLabel } from '../engine/content';
+import { BENCHMARK, CONDITIONING_HONESTY, FORMAT_INFO, SLOTS, STOP_SIGNS, TIER_ADDS, ladder, tierLabel, variantsFor } from '../engine/content';
 import { daysBetween, localToday } from '../engine/dates';
 import { planWeek, type DayPlan } from '../engine/planner';
 import { buildSession } from '../engine/session';
@@ -8,6 +8,7 @@ import { WEEKDAYS, type MorningAnswer, type Side, type SlotId, type Sym, type We
 import { type AppData, currentSchedule, exportFile, load, newData, parseImport, save } from '../store';
 import { KIND_LABEL, today as todayFor } from '../today';
 import { Runner, initLog } from './Runner';
+import { type VoicePref, englishVoices, say, setVoicePref, speechAvailable, voicePref } from './device';
 
 type View = 'home' | 'schedule' | 'shoulder' | 'history' | 'settings' | 'summary';
 
@@ -32,6 +33,16 @@ export function App() {
         engine={data.engine}
         onChange={(ip) => update({ ...data, inProgress: ip })}
         onAbandon={() => update({ ...data, inProgress: null })}
+        onSwap={(ex, variant) => {
+          const ip = data.inProgress!;
+          const pres = ip.plan.exercises[ex];
+          const v = variantsFor(ladder(pres.slot).find((r) => r.id === pres.rungId)!, !!data.engine.equipment.doorAnchor).find((x) => x.name === variant);
+          if (!v) return;
+          const exercises = ip.plan.exercises.map((e, i) =>
+            i === ex ? { ...e, rungName: v.name, cue: v.cue, notes: e.notes.filter((n) => !n.startsWith('No door anchor')).concat(v.noAnchor ? ['No door anchor: using the anchor-free version.'] : []) } : e,
+          );
+          update({ ...data, engine: { ...data.engine, swaps: { ...data.engine.swaps, [pres.rungId]: variant } }, inProgress: { ...ip, plan: { ...ip.plan, exercises } } });
+        }}
         onFinish={(log) => {
           const { state, changes } = applySession(data.engine, data.inProgress!.plan, log);
           update({ ...data, engine: state, inProgress: null, history: [...data.history, { log, plan: data.inProgress!.plan, changes }] });
@@ -272,7 +283,10 @@ function Home({ data, date, update, start, go }: { data: AppData; date: string; 
       {dp && preview ? (
         <div class="card">
           <p class="muted small">{anyway && !t.scheduled ? `Extra session (normally ${t.next?.date})` : sched.days.join(' · ')}</p>
-          <h2>{KIND_LABEL[dp.kind]}</h2>
+          <h2>
+            {KIND_LABEL[dp.kind]}
+            {preview?.conditioning?.format && dp.kind === 'CONDITIONING' ? ` · ${FORMAT_INFO[preview.conditioning.format].title.split(':')[0]}` : ''}
+          </h2>
           <p class="muted">~{Math.round(preview.estimatedMin)} min{e.deloadRemaining > 0 ? ' · recovery week' : ''}</p>
           {preview.exercises.length > 0 && (
             <ul class="preview">
@@ -457,6 +471,7 @@ function ShoulderView({ data, date, update, back, start }: { data: AppData; date
 function HistoryView({ data, back }: { data: AppData; back: () => void }) {
   return (
     <Screen title="History" back={back}>
+      <BenchmarkCard data={data} />
       {data.history.length === 0 && <p class="muted">No sessions yet.</p>}
       {[...data.history].reverse().map((h) => (
         <details class="card">
@@ -472,6 +487,79 @@ function HistoryView({ data, back }: { data: AppData; back: () => void }) {
         </details>
       ))}
     </Screen>
+  );
+}
+
+function BenchmarkCard({ data }: { data: AppData }) {
+  const b = data.engine.conditioning.benchmarks ?? [];
+  const score = (x: { rounds: number; reps: number }) => x.rounds * BENCHMARK.repsPerRound + x.reps;
+  const max = Math.max(1, ...b.map(score));
+  return (
+    <div class="card">
+      <h3>Fitness benchmark</h3>
+      {b.length === 0 ? (
+        <p class="small muted">A fixed 10-minute workout replaces a conditioning session after your first one, then every 6 weeks. Your scores will show here.</p>
+      ) : (
+        <>
+          {b.map((x) => (
+            <div class="bench">
+              <span class="small">{x.date}</span>
+              <div class="benchbar">
+                <div style={{ width: `${(score(x) / max) * 100}%` }} />
+              </div>
+              <span class="small">
+                {x.rounds} + {x.reps}
+              </span>
+            </div>
+          ))}
+          <p class="small muted">Rounds + extra reps. Next test about 6 weeks after the last.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function VoiceCard() {
+  const [pref, setPref] = useState(voicePref());
+  const [list, setList] = useState(englishVoices());
+  useEffect(() => {
+    if (!speechAvailable()) return;
+    const h = () => setList(englishVoices());
+    window.speechSynthesis.addEventListener?.('voiceschanged', h);
+    h();
+    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', h);
+  }, []);
+  const set = (p: VoicePref) => {
+    setPref(p);
+    setVoicePref(p);
+  };
+  if (!speechAvailable()) return <div class="card"><h3>Voice</h3><p class="small muted">This browser has no speech support; you'll get beeps instead.</p></div>;
+  return (
+    <div class="card">
+      <h3>Voice</h3>
+      <label class="row">
+        <input type="checkbox" checked={pref.on} onChange={(e: any) => set({ ...pref, on: e.target.checked })} /> Spoken countdowns (3-2-1-go, and the last 5 seconds)
+      </label>
+      {pref.on && (
+        <>
+          <label class="small">
+            Voice:{' '}
+            <select value={pref.voiceURI ?? ''} onChange={(e: any) => set({ ...pref, voiceURI: e.target.value || null })}>
+              <option value="">Automatic</option>
+              {list.map((v) => (
+                <option value={v.voiceURI}>
+                  {v.name} ({v.lang})
+                </option>
+              ))}
+            </select>
+          </label>
+          <button class="ghost" onClick={() => say('Three. Two. One. Go!', true)}>
+            Test voice
+          </button>
+          <p class="small muted">Web apps can't use Siri's own voice. On iPhone you can download better voices in Settings → Accessibility → Spoken Content → Voices (pick an "Enhanced" one), then choose it here. If you hear nothing, check the silent switch.</p>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -502,6 +590,7 @@ function SettingsView({ data, update, back }: { data: AppData; update: (d: AppDa
         </label>
         {err && <p class="warn">{err}</p>}
       </div>
+      <VoiceCard />
       <div class="card">
         <h3>Equipment</h3>
         <label class="row">

@@ -23,3 +23,7 @@ On iPhone: open the hosted URL in Safari → Share → **Add to Home Screen**. H
 - `src/ui/`: Preact screens; `device.ts` has the wall-clock timers, wake lock and audio cues.
 - `src/store.ts`: localStorage + JSON export/import.
 - `tests/`: Vitest suites, including the long-horizon simulator (`simulation.test.ts`).
+
+## Credits
+
+Exercise photos are from [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (public domain, Unlicense), bundled in `public/ex/`. Exercises without a matching photo link to a video search instead.

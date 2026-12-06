@@ -54,6 +54,7 @@ export function initialState(today: string, opts: InitOptions): EngineState {
   const slots = Object.fromEntries(ids.map((id) => [id, slot(id, id === 'push' ? best : null)])) as Record<SlotId, SlotState>;
   return {
     equipment: { doorAnchor: !!opts.doorAnchor },
+    swaps: {},
     slots,
     shoulder: {
       active: opts.shoulderActive,
@@ -68,7 +69,7 @@ export function initialState(today: string, opts: InitOptions): EngineState {
       resolvedAt: null,
       lastUpperAt: null,
     },
-    conditioning: { blocks: 4, blockSec: 120, restSec: 75, recentRatings: [], nextIncrease: 'block', lastAt: null },
+    conditioning: { blocks: 4, blockSec: 120, restSec: 75, recentRatings: [], nextIncrease: 'block', lastAt: null, formatIdx: 0, benchmarks: [] },
     deloadRemaining: 0,
     deloadCooldown: 0,
     deloadCount: 0,

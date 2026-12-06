@@ -315,3 +315,55 @@ details summary {
 .q {
   margin-bottom: 8px;
 }
+
+/* Demos, lead-in, benchmark */
+.demo img {
+  width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+  border-radius: 10px;
+  display: block;
+}
+.demo {
+  margin: 0.4rem 0;
+}
+.demo a,
+.moves a {
+  color: inherit;
+  opacity: 0.75;
+}
+button.link {
+  background: none;
+  border: none;
+  padding: 0.2rem 0;
+  color: inherit;
+  opacity: 0.75;
+  text-decoration: underline;
+  font: inherit;
+  cursor: pointer;
+}
+.big-num.lead {
+  color: #f0a500;
+}
+.moves li.current {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.bench {
+  display: grid;
+  grid-template-columns: 6.5em 1fr 4em;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.25rem 0;
+}
+.benchbar {
+  height: 10px;
+  background: rgba(127, 127, 127, 0.2);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.benchbar div {
+  height: 100%;
+  background: currentColor;
+  opacity: 0.6;
+}

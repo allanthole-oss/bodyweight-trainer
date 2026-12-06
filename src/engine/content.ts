@@ -1,4 +1,4 @@
-import type { Rung, SlotId, Tier, Track, Unit } from './types';
+import type { CondFormat, Rung, SlotId, Tier, Track, Unit } from './types';
 
 /** Rep (or seconds) range and step per slot. */
 export interface SlotSpec {
@@ -160,6 +160,62 @@ export const SLOTS: Record<SlotId, SlotSpec> = {
   },
 };
 
+// Equivalent-difficulty swaps. Same rung, same progression; just a different exercise for the same job.
+const ALTS: Record<string, { name: string; cue: string }[]> = {
+  'worktop-pushup': [{ name: 'Stair incline push-up (4th step)', cue: 'Hands on the 4th stair. Body straight, chest to the step edge.' }],
+  'chair-pushup': [{ name: 'Stair incline push-up (2nd step)', cue: 'Hands on the 2nd stair. Body straight, full range.' }],
+  'parallette-incline': [{ name: 'Low incline push-up (hands on a step)', cue: 'Hands on the bottom stair or a low box. Elbows tucked.' }],
+  'floor-pushup': [{ name: 'Fist push-up', cue: 'On your fists (on a mat), wrists straight. Same depth as a floor push-up.' }],
+  'parallette-pushup': [{ name: 'Paused push-up', cue: 'Floor push-up with a 2-second pause just above the floor.' }],
+  'deep-parallette': [{ name: 'Deficit push-up on books', cue: 'Hands on two stacks of books, chest below hand height. Slow at the bottom.' }],
+  'band-ohp': [{ name: 'Seated band overhead press', cue: 'Sit on the band, press straight up, ribs down.' }],
+  'band-row': [{ name: 'Seated band row', cue: 'Sit with legs out, band around your feet. Pull elbows back past the ribs.' }],
+  'face-pull': [
+    { name: 'Band pull-apart', cue: 'Arms straight at chest height, pull the band apart to the chest. Squeeze shoulder blades.' },
+    { name: 'Bent-over band reverse fly', cue: 'Stand on the band, hinge forward, raise straight-ish arms out to the sides.' },
+  ],
+  'single-arm-row': [{ name: 'Single-arm seated band row', cue: 'Sit, band around your feet, row one arm at a time. No twisting.' }],
+  'bw-squat': [{ name: 'Box squat to a chair', cue: 'Sit back to just touch a chair, stand without rocking.' }],
+  'split-squat': [
+    { name: 'Reverse lunge', cue: 'Step back, back knee to just above the floor, drive up through the front foot. Reps per leg.' },
+    { name: 'Step-up (knee height)', cue: 'Whole foot on the step, drive up without pushing off the back leg. Reps per leg.' },
+  ],
+  bulgarian: [{ name: 'Front-foot-elevated reverse lunge', cue: 'Front foot on a step, step back deep. Reps per leg.' }],
+  'bulgarian-tempo': [{ name: 'Bulgarian split squat, 2-s pause', cue: 'Pause 2 seconds at the bottom. Reps per leg.' }],
+  'assisted-pistol': [{ name: 'Pistol to a chair', cue: 'Single-leg sit down to a chair, stand back up. Reps per leg.' }],
+  'glute-bridge': [{ name: 'Frog pump', cue: 'Soles of the feet together, knees out, drive hips up.' }],
+  'sl-bridge': [{ name: 'Marching glute bridge', cue: 'Hold the bridge, lift one foot at a time without the hips dropping. Reps per leg.' }],
+  'hip-thrust': [{ name: 'Glute bridge, 3-s hold', cue: 'Squeeze 3 seconds at the top of every rep.' }],
+  'sl-hip-thrust': [{ name: 'Single-leg Romanian deadlift (slow)', cue: 'Hinge on one leg, back flat, reach towards the floor. Hand near a wall if needed. Reps per leg.' }],
+  'sliding-curl': [{ name: 'Bridge walk-out', cue: 'From a bridge, walk the heels out a few steps and back. Hips stay up.' }],
+  'dead-bug': [{ name: 'Bird dog (slow)', cue: 'On all fours, reach opposite arm and leg, no rocking. Alternate for the time.' }],
+  'forearm-plank': [{ name: 'Bear hold', cue: 'On hands and toes, knees hovering an inch off the floor, back flat.' }],
+  'hand-plank': [{ name: 'Side plank (alternate sides each set)', cue: 'Elbow under shoulder, body in a straight line.' }],
+  'l-sit': [{ name: 'Tuck sit on the floor (hands on books)', cue: 'Press down through the hands, lift the hips and feet.' }],
+  pogo: [{ name: 'Line hops (side to side)', cue: 'Quick, small hops over a line. Quiet landings.' }],
+  'squat-jump': [{ name: 'Split jump (low)', cue: 'From a split stance, jump and switch legs. Land soft.' }],
+  'lateral-bound': [{ name: 'Skater hops (stick each landing)', cue: 'Hop side to side, hold each landing for a second. Reps per side.' }],
+};
+for (const spec of Object.values(SLOTS)) for (const rung of spec.ladder) if (ALTS[rung.id]) rung.alts = ALTS[rung.id];
+
+export interface Variant {
+  name: string;
+  cue: string;
+  /** This is the anchor-free fallback for a door-anchor exercise. */
+  noAnchor?: boolean;
+}
+
+/** The ways to do a rung: the default (or its anchor-free version), then equivalent swaps. */
+export function variantsFor(rung: Rung, doorAnchor: boolean): Variant[] {
+  const base: Variant = rung.noAnchor && !doorAnchor ? { ...rung.noAnchor, noAnchor: true } : { name: rung.name, cue: rung.cue };
+  return [base, ...(rung.alts ?? []).filter((a) => a.name !== base.name)];
+}
+
+export function chosenVariant(rung: Rung, doorAnchor: boolean, swaps: Record<string, string> | undefined): Variant {
+  const vs = variantsFor(rung, doorAnchor);
+  return vs.find((v) => v.name === swaps?.[rung.id]) ?? vs[0];
+}
+
 export const UPPER_SLOTS: SlotId[] = ['push', 'vpush', 'pull', 'vpull'];
 
 export function ladder(slot: SlotId): Rung[] {
@@ -309,6 +365,8 @@ export const SHOULDER_HEALTH: TimedItem[] = [
 export interface CondMove {
   name: string;
   target: string;
+  /** Reps for one EMOM minute (about 35–40 s of work). */
+  emom?: string;
   arms: 'none' | 'incline' | 'step_back' | 'full';
   impact: boolean;
 }
@@ -317,28 +375,28 @@ export const COND_BLOCKS: { name: string; moves: CondMove[] }[] = [
   {
     name: 'Legs / engine',
     moves: [
-      { name: 'Low squat jumps', target: '20', arms: 'none', impact: true },
-      { name: 'Alternating reverse lunges', target: '20', arms: 'none', impact: false },
-      { name: 'High knees', target: '30', arms: 'none', impact: true },
-      { name: 'Step-ups (fast)', target: '20', arms: 'none', impact: false },
+      { name: 'Low squat jumps', target: '20', emom: '12', arms: 'none', impact: true },
+      { name: 'Alternating reverse lunges', target: '20', emom: '16', arms: 'none', impact: false },
+      { name: 'High knees', target: '30', emom: '40', arms: 'none', impact: true },
+      { name: 'Step-ups (fast)', target: '20', emom: '16', arms: 'none', impact: false },
     ],
   },
   {
     name: 'Whole body',
     moves: [
-      { name: 'Step-back burpees (no drop to the floor)', target: '10', arms: 'step_back', impact: false },
-      { name: 'Skater hops', target: '20', arms: 'none', impact: true },
-      { name: 'Parallette incline push-ups', target: '≤ half your strength target', arms: 'incline', impact: false },
-      { name: 'Mountain climbers', target: '20', arms: 'step_back', impact: false },
+      { name: 'Step-back burpees (no drop to the floor)', target: '10', emom: '8', arms: 'step_back', impact: false },
+      { name: 'Skater hops', target: '20', emom: '16', arms: 'none', impact: true },
+      { name: 'Parallette incline push-ups', target: '≤ half your strength target', emom: '≤ half your strength target', arms: 'incline', impact: false },
+      { name: 'Mountain climbers', target: '20', emom: '30', arms: 'step_back', impact: false },
     ],
   },
   {
     name: 'Low impact',
     moves: [
-      { name: 'Squat to calf raise', target: '20', arms: 'none', impact: false },
-      { name: 'Lateral lunges', target: '20', arms: 'none', impact: false },
-      { name: 'Fast step-ups', target: '30', arms: 'none', impact: false },
-      { name: 'Fast feet', target: '30 s', arms: 'none', impact: false },
+      { name: 'Squat to calf raise', target: '20', emom: '15', arms: 'none', impact: false },
+      { name: 'Lateral lunges', target: '20', emom: '14', arms: 'none', impact: false },
+      { name: 'Fast step-ups', target: '30', emom: '20', arms: 'none', impact: false },
+      { name: 'Fast feet', target: '30 s', emom: '30 s', arms: 'none', impact: false },
     ],
   },
 ];
@@ -349,9 +407,31 @@ export function condMovesFor(blockIdx: number, armsAllowed: 'none' | 'step_back'
   return block.moves.map((m) => {
     if (m.arms === 'none' || m.arms === 'incline') return m;
     if (m.arms === 'step_back' && armsAllowed !== 'none') return m;
-    return { name: 'Bodyweight squats (fast)', target: '20', arms: 'none', impact: false };
+    return { name: 'Bodyweight squats (fast)', target: '20', emom: '15', arms: 'none', impact: false };
   });
 }
+
+export const COND_FORMATS: Exclude<CondFormat, 'benchmark'>[] = ['intervals', 'emom', 'amrap'];
+
+export const FORMAT_INFO: Record<CondFormat, { title: string; how: string }> = {
+  intervals: { title: 'Intervals', how: 'Blocks of hard work with easy recovery between. Cycle through the moves for the whole block.' },
+  emom: { title: 'EMOM: every minute on the minute', how: 'At the start of each minute, do the reps shown, then rest for what is left of the minute. If you can no longer finish with about 15 s to spare, drop the reps.' },
+  amrap: { title: 'AMRAP: as many rounds as possible', how: 'Work through the circuit at a hard but steady pace until the clock stops. Count your full rounds.' },
+  benchmark: { title: 'Benchmark: 10-minute AMRAP', how: 'The same workout every 6 weeks, so you can see your fitness change. Hard but steady: you should be able to keep moving the whole 10 minutes. Count rounds plus extra reps.' },
+};
+
+/** The benchmark is legs-only so it stays identical whatever the shoulder is doing. */
+export const BENCHMARK = {
+  seconds: 600,
+  everyDays: 42,
+  moves: [
+    { name: 'Low squat jumps', target: '10', arms: 'none', impact: true },
+    { name: 'Alternating reverse lunges', target: '10', arms: 'none', impact: false },
+    { name: 'Step-ups (fast)', target: '10', arms: 'none', impact: false },
+    { name: 'High knees', target: '20', arms: 'none', impact: true },
+  ] as CondMove[],
+  repsPerRound: 50,
+};
 
 export const CONDITIONING_HONESTY = [
   'What this session does: hard intervals of 2+ minutes improve aerobic fitness, and circuit training raises VO2max by about 6% on average in studies.',

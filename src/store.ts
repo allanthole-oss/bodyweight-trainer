@@ -82,11 +82,14 @@ export function save(d: AppData): boolean {
 
 /** Fill fields added after a data file was created. */
 export function migrate(d: AppData): AppData {
-  const e = d.engine as EngineState & Partial<Pick<EngineState, 'deloadCooldown' | 'deloadCount' | 'lastDeloadEndedRecently' | 'equipment'>>;
+  const e = d.engine as EngineState & Partial<Pick<EngineState, 'deloadCooldown' | 'deloadCount' | 'lastDeloadEndedRecently' | 'equipment' | 'swaps'>>;
   e.deloadCooldown ??= 0;
   e.deloadCount ??= 0;
   e.lastDeloadEndedRecently ??= false;
   e.equipment ??= { doorAnchor: false };
+  e.swaps ??= {};
+  e.conditioning.formatIdx ??= 0;
+  e.conditioning.benchmarks ??= [];
   d.rehabSnacks ??= [];
   return d;
 }

@@ -35,6 +35,8 @@ export interface Rung {
   band?: boolean;
   /** Anchor-free substitute shown when there's no door anchor. */
   noAnchor?: { name: string; cue: string };
+  /** Equivalent-difficulty alternatives the user can swap in. Progression is unaffected. */
+  alts?: { name: string; cue: string }[];
 }
 
 export type Outcome = 'EASY' | 'ON' | 'HARD' | 'FAIL' | 'PAIN';
@@ -97,7 +99,13 @@ export interface ConditioningState {
   recentRatings: number[]; // newest first
   nextIncrease: 'block' | 'time';
   lastAt: string | null;
+  /** Rotates the session format: intervals → EMOM → AMRAP. */
+  formatIdx: number;
+  /** Benchmark results (same fixed workout every time). */
+  benchmarks: { date: string; rounds: number; reps: number }[];
 }
+
+export type CondFormat = 'intervals' | 'emom' | 'amrap' | 'benchmark';
 
 export interface Schedule {
   days: Weekday[];
@@ -106,6 +114,8 @@ export interface Schedule {
 
 export interface EngineState {
   equipment: { doorAnchor: boolean };
+  /** Chosen variant per rung id (variant name). Missing = the default. */
+  swaps: Record<string, string>;
   slots: Record<SlotId, SlotState>;
   shoulder: ShoulderState;
   conditioning: ConditioningState;
@@ -155,7 +165,8 @@ export interface SessionPlan {
   exercises: ExercisePrescription[];
   /** Paired exercise groups (indices into exercises) for alternating sets. */
   pairs: number[][];
-  conditioning?: { blocks: number; blockSec: number; restSec: number; finisher: boolean; armMovesAllowed: 'none' | 'step_back' | 'full' };
+  /** blocks/blockSec/restSec mean: intervals → blocks of work; emom → minutes (blockSec 60); amrap → parts; benchmark → one part. */
+  conditioning?: { blocks: number; blockSec: number; restSec: number; finisher: boolean; armMovesAllowed: 'none' | 'step_back' | 'full'; format?: CondFormat };
   estimatedMin: number;
   rehab: boolean;
 }
@@ -182,7 +193,7 @@ export interface SessionLog {
   express: boolean;
   roughDay: boolean;
   exercises: ExerciseLog[];
-  conditioning?: { blocksDone: number; blocksPlanned: number; rating: number };
+  conditioning?: { blocksDone: number; blocksPlanned: number; rating: number; rounds?: number; reps?: number };
   overallRating: number | null; // 1..5
   rehabDone: boolean;
 }

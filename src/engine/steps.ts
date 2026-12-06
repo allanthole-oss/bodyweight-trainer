@@ -1,7 +1,9 @@
 // Turns a SessionPlan into the linear list of steps the runner walks through. Pure.
 
 import {
+  BENCHMARK,
   CONDITIONING_HONESTY,
+  FORMAT_INFO,
   REHAB_RULE,
   SHOULDER_HEALTH,
   WARMUP_GENERAL,
@@ -18,7 +20,9 @@ export type Step =
   | { type: 'info'; group: string; title: string; lines: string[] }
   | { type: 'item'; group: string; item: TimedItem }
   | { type: 'set'; group: string; ex: number; set: number; sides?: Side[]; lastOfExercise: boolean; restAfter: number }
-  | { type: 'block'; group: string; block: number; of: number; moves: CondMove[]; workSec: number; restSec: number; blockName: string };
+  | { type: 'block'; group: string; block: number; of: number; moves: CondMove[]; workSec: number; restSec: number; blockName: string }
+  | { type: 'emom'; group: string; minutes: number; moves: CondMove[] }
+  | { type: 'amrap'; group: string; part: number; of: number; seconds: number; restSec: number; moves: CondMove[]; benchmark: boolean };
 
 const REST = { pairSet: 75, single: 90, power: 60, core: 45, expressSwitch: 15, expressRound: 45 };
 
@@ -35,8 +39,10 @@ export function buildSteps(plan: SessionPlan, engine: EngineState): Step[] {
     return steps;
   }
 
+  const format = plan.conditioning?.format ?? 'intervals';
   if (plan.kind === 'CONDITIONING') {
-    steps.push({ type: 'info', group: 'Conditioning', title: 'About this session', lines: CONDITIONING_HONESTY });
+    const info = FORMAT_INFO[format];
+    steps.push({ type: 'info', group: 'Conditioning', title: `Today: ${info.title}`, lines: [info.how, ...(format === 'benchmark' ? [] : CONDITIONING_HONESTY)] });
   }
 
   // Warm-up.
@@ -69,7 +75,18 @@ export function buildSteps(plan: SessionPlan, engine: EngineState): Step[] {
   };
 
   if (plan.kind === 'CONDITIONING') {
-    addBlocks(plan.conditioning!);
+    const c = plan.conditioning!;
+    const arms = c.armMovesAllowed;
+    const dedupe = (ms: CondMove[]) => ms.filter((m, i) => ms.findIndex((x) => x.name === m.name) === i);
+    if (format === 'emom') {
+      const moves = dedupe([...condMovesFor(0, arms), ...condMovesFor(arms === 'none' ? 2 : 1, arms)]);
+      steps.push({ type: 'emom', group: 'Conditioning', minutes: c.blocks, moves });
+    } else if (format === 'amrap' || format === 'benchmark') {
+      for (let k = 0; k < c.blocks; k++) {
+        const moves = format === 'benchmark' ? BENCHMARK.moves : condMovesFor(k === 0 ? 0 : arms === 'none' ? 2 : 1, arms);
+        steps.push({ type: 'amrap', group: 'Conditioning', part: k + 1, of: c.blocks, seconds: c.blockSec, restSec: k < c.blocks - 1 ? c.restSec : 0, moves, benchmark: format === 'benchmark' });
+      }
+    } else addBlocks(c);
     steps.push({ type: 'item', group: 'Walk down', item: { name: 'Walk it down', cue: 'Easy walking, breathe.', seconds: 120 } });
     return steps;
   }
